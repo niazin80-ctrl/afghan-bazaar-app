@@ -1,21 +1,45 @@
 
-
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 
 void main() {
-  runApp(const AfghanBazaar());
+  runApp(const AfghanBazaarApp());
 }
 
-class AfghanBazaar extends StatelessWidget {
-  const AfghanBazaar({super.key});
+class AfghanBazaarApp extends StatelessWidget {
+  const AfghanBazaarApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: BazaarHome(),
+      title: 'Afghan Bazaar',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+        useMaterial3: true,
+      ),
+      home: const BazaarHome(),
     );
   }
+}
+
+class AdItem {
+  final int id;
+  final String title;
+  final String price;
+  final String category;
+  final String province;
+  final String district;
+
+  AdItem({
+    required this.id,
+    required this.title,
+    required this.price,
+    required this.category,
+    required this.province,
+    required this.district,
+  });
 }
 
 class BazaarHome extends StatefulWidget {
@@ -29,25 +53,54 @@ class _BazaarHomeState extends State<BazaarHome> {
   String language = 'ps';
   int page = 0;
   String search = '';
+  String selectedCategory = 'ټول';
+  bool loadingLocations = true;
+  String locationError = '';
 
-  final List<Map<String, dynamic>> ads = [
-    {'title': 'موټر خرڅلاو', 'price': '650,000 افغانۍ', 'city': 'کابل', 'icon': Icons.directions_car},
-    {'title': 'د کور فرنیچر', 'price': '28,000 افغانۍ', 'city': 'خوست', 'icon': Icons.chair},
-    {'title': 'موبایل خرڅلاو', 'price': '12,000 افغانۍ', 'city': 'کندهار', 'icon': Icons.phone_android},
-  ];
-
-  final List<Map<String, dynamic>> categories = [
-    {'ps': 'موټر', 'dr': 'موتر', 'en': 'Vehicles', 'icon': Icons.directions_car},
-    {'ps': 'کور او ځمکه', 'dr': 'خانه و زمین', 'en': 'Property', 'icon': Icons.home},
-    {'ps': 'موبایل او برېښنايي وسایل', 'dr': 'موبایل و الکترونیک', 'en': 'Electronics', 'icon': Icons.phone_android},
-    {'ps': 'فرنیچر', 'dr': 'اثاثیه', 'en': 'Furniture', 'icon': Icons.chair},
-    {'ps': 'څاروي', 'dr': 'حیوانات', 'en': 'Livestock', 'icon': Icons.pets},
-    {'ps': 'کرنه', 'dr': 'زراعت', 'en': 'Agriculture', 'icon': Icons.agriculture},
-    {'ps': 'دندې', 'dr': 'وظایف', 'en': 'Jobs', 'icon': Icons.work},
-    {'ps': 'خدمات', 'dr': 'خدمات', 'en': 'Services', 'icon': Icons.handyman},
+  List<Map<String, dynamic>> provinces = [];
+  List<AdItem> ads = [
+    AdItem(
+      id: 1,
+      title: 'ښکلی موټر د خرڅلاو لپاره',
+      price: '650000',
+      category: 'موټر',
+      province: 'کابل',
+      district: 'کابل',
+    ),
+    AdItem(
+      id: 2,
+      title: 'د کور ښکلی فرنیچر',
+      price: '28000',
+      category: 'فرنیچر',
+      province: 'خوست',
+      district: 'متون',
+    ),
+    AdItem(
+      id: 3,
+      title: 'موبایل د خرڅلاو لپاره',
+      price: '12000',
+      category: 'موبایل',
+      province: 'کندهار',
+      district: 'کندهار',
+    ),
   ];
 
   final Set<int> favorites = {};
+  final List<String> categories = [
+    'ټول',
+    'موټر',
+    'کورونه',
+    'موبایل',
+    'برېښنايي وسایل',
+    'فرنیچر',
+    'څاروي',
+    'کرنه',
+    'جامې',
+    'دندې',
+    'موټرسایکل',
+    'خدمات',
+    'نور',
+  ];
 
   String tr(String ps, String dr, String en) {
     if (language == 'dr') return dr;
@@ -55,212 +108,355 @@ class _BazaarHomeState extends State<BazaarHome> {
     return ps;
   }
 
-  void message(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(text)),
-    );
+  @override
+  void initState() {
+    super.initState();
+    loadLocations();
   }
 
-  void addAd() {
-    final title = TextEditingController();
-    final price = TextEditingController();
+  Future<void> loadLocations() async {
+    try {
+      final client = HttpClient();
+      final request = await client.getUrl(Uri.parse(
+        'https://raw.githubusercontent.com/open-admin-data/afghanistan-administrative-divisions/main/data/hierarchy.json',
+      ));
+      request.headers.set('User-Agent', 'AfghanBazaarApp');
+      final response = await request.close();
+      if (response.statusCode != 200) {
+        throw Exception('Location data unavailable');
+      }
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final list = decoded['data'] as List;
+      if (!mounted) return;
+      setState(() {
+        provinces = list.cast<Map<String, dynamic>>();
+        loadingLocations = false;
+      });
+      client.close();
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        loadingLocations = false;
+        locationError = 'د ولایتونو معلوماتو ته انټرنېټي اړیکه نشته';
+      });
+    }
+  }
+
+  List<AdItem> get visibleAds {
+    return ads.where((ad) {
+      final matchesSearch = ad.title.toLowerCase().contains(search.toLowerCase()) ||
+          ad.province.toLowerCase().contains(search.toLowerCase());
+      final matchesCategory =
+          selectedCategory == 'ټول' || ad.category == selectedCategory;
+      final matchesFavorite = page != 1 || favorites.contains(ad.id);
+      return matchesSearch && matchesCategory && matchesFavorite;
+    }).toList();
+  }
+
+  void addNewAd() {
+    final titleController = TextEditingController();
+    final priceController = TextEditingController();
+    String category = categories[1];
+    String? province;
+    String? district;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('نوی اعلان', 'اعلان جدید', 'New listing')),
-        content: Column(
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, refreshDialog) {
+            final selectedProvince = provinces.cast<Map<String, dynamic>?>()
+                .firstWhere(
+                  (p) => p?['name']?['local'] == province,
+                  orElse: () => null,
+                );
+            final districtList =
+                (selectedProvince?['district'] as List?) ?? [];
+
+            return AlertDialog(
+              title: Text(tr('نوی اعلان', 'اعلان جدید', 'New Listing')),
+              content: SizedBox(
+                width: 400,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextField(
+                        controller: titleController,
+                        decoration: InputDecoration(
+                          labelText: tr('د اعلان نوم', 'عنوان اعلان', 'Title'),
+                        ),
+                      ),
+                      TextField(
+                        controller: priceController,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: tr('بیه په افغانی', 'قیمت به افغانی', 'Price AFN'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        value: category,
+                        decoration: InputDecoration(
+                          labelText: tr('کټګوري', 'دسته‌بندی', 'Category'),
+                        ),
+                        items: categories.skip(1).map((c) {
+                          return DropdownMenuItem(value: c, child: Text(c));
+                        }).toList(),
+                        onChanged: (v) {
+                          if (v != null) refreshDialog(() => category = v);
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      if (loadingLocations)
+                        const CircularProgressIndicator()
+                      else
+                        DropdownButtonFormField<String>(
+                          value: province,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: tr('ولایت وټاکئ', 'ولایت را انتخاب کنید', 'Province'),
+                          ),
+                          items: provinces.map((p) {
+                            return DropdownMenuItem<String>(
+                              value: p['name']['local'].toString(),
+                              child: Text(p['name']['local'].toString()),
+                            );
+                          }).toList(),
+                          onChanged: (v) {
+                            refreshDialog(() {
+                              province = v;
+                              district = null;
+                            });
+                          },
+                        ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        value: district,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: tr('ولسوالي وټاکئ', 'ولسوالی را انتخاب کنید', 'District'),
+                        ),
+                        items: districtList.map<DropdownMenuItem<String>>((d) {
+                          return DropdownMenuItem<String>(
+                            value: d['name']['local'].toString(),
+                            child: Text(d['name']['local'].toString()),
+                          );
+                        }).toList(),
+                        onChanged: province == null
+                            ? null
+                            : (v) => refreshDialog(() => district = v),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text(tr('بېرته', 'بازگشت', 'Cancel')),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    if (titleController.text.trim().isEmpty ||
+                        priceController.text.trim().isEmpty ||
+                        province == null ||
+                        district == null) {
+                      return;
+                    }
+                    setState(() {
+                      ads.insert(
+                        0,
+                        AdItem(
+                          id: DateTime.now().millisecondsSinceEpoch,
+                          title: titleController.text.trim(),
+                          price: priceController.text.trim(),
+                          category: category,
+                          province: province!,
+                          district: district!,
+                        ),
+                      );
+                      page = 0;
+                    });
+                    Navigator.pop(dialogContext);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(tr(
+                          'اعلان په دې ازمایښتي نسخه کې اضافه شو',
+                          'اعلان در نسخه آزمایشی اضافه شد',
+                          'Listing added to this demo',
+                        )),
+                      ),
+                    );
+                  },
+                  child: Text(tr('ثبتول', 'ثبت', 'Post')),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void showAdDetails(AdItem ad) {
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(
-              controller: title,
-              decoration: InputDecoration(
-                labelText: tr('د اعلان نوم', 'عنوان اعلان', 'Listing title'),
-              ),
-            ),
-            TextField(
-              controller: price,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: tr('قیمت', 'قیمت', 'Price'),
-              ),
+            Text(ad.title, style: const TextStyle(
+              fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            Text('${ad.price} AFN',
+                style: const TextStyle(fontSize: 20, color: Colors.green)),
+            const SizedBox(height: 8),
+            Text('${ad.category} • ${ad.province} • ${ad.district}'),
+            const SizedBox(height: 18),
+            const Text(
+              'دا ازمایښتي اعلان دی. د تلیفون، WhatsApp او آنلاین اړیکو سیستم لا نه دی نښلول شوی.',
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(tr('بندول', 'بستن', 'Cancel')),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              if (title.text.trim().isNotEmpty) {
-                setState(() {
-                  ads.insert(0, {
-                    'title': title.text,
-                    'price': price.text.isEmpty ? 'قیمت وټاکئ' : price.text,
-                    'city': 'افغانستان',
-                    'icon': Icons.sell,
-                  });
-                  page = 0;
-                });
-                Navigator.pop(context);
-                message(tr('اعلان په ازمایښتي ډول اضافه شو', 'اعلان به شکل آزمایشی اضافه شد', 'Demo listing added'));
-              }
-            },
-            child: Text(tr('ثبتول', 'ثبت', 'Add')),
-          ),
-        ],
       ),
     );
   }
 
-  Widget homePage() {
-    final shownAds = ads.asMap().entries.where((entry) {
-      return entry.value['title'].toString().toLowerCase().contains(search.toLowerCase());
-    }).toList();
-
-    return ListView(
-      padding: const EdgeInsets.all(12),
+  Widget buildHome() {
+    return Column(
       children: [
-        Text(
-          tr('اصلي کټګورۍ', 'دسته‌بندی‌های اصلی', 'Main categories'),
-          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 12),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: categories.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
-            childAspectRatio: 0.85,
-          ),
-          itemBuilder: (context, index) {
-            final c = categories[index];
-            return InkWell(
-              onTap: () => message('${c[language] ?? c['ps']}'),
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 25,
-                    backgroundColor: Colors.green.shade50,
-                    child: Icon(c['icon'], color: Colors.green.shade800),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    c[language],
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ],
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: TextField(
+            onChanged: (v) => setState(() => search = v),
+            decoration: InputDecoration(
+              hintText: tr('اعلان ولټوئ...', 'جستجوی اعلان...', 'Search listings...'),
+              prefixIcon: const Icon(Icons.search),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
-            );
-          },
+            ),
+          ),
         ),
-        const Divider(),
-        Text(
-          tr('نوي اعلانونه', 'اعلان‌های تازه', 'Latest listings'),
-          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+        SizedBox(
+          height: 48,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: categories.map((c) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: ChoiceChip(
+                  label: Text(c),
+                  selected: selectedCategory == c,
+                  onSelected: (_) => setState(() => selectedCategory = c),
+                ),
+              );
+            }).toList(),
+          ),
         ),
-        const SizedBox(height: 8),
-        ...shownAds.map((entry) {
-          final index = entry.key;
-          final ad = entry.value;
-          return Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: Padding(
-              padding: const EdgeInsets.all(9),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(ad['title'], style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                        const SizedBox(height: 7),
-                        Text(ad['price'], style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
-                        Text(ad['city']),
-                        IconButton(
+        if (loadingLocations)
+          const LinearProgressIndicator()
+        else if (locationError.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(locationError, style: const TextStyle(color: Colors.red)),
+          ),
+        Expanded(
+          child: visibleAds.isEmpty
+              ? Center(child: Text(tr('اعلان نشته', 'اعلانی نیست', 'No listings')))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(10),
+                  itemCount: visibleAds.length,
+                  itemBuilder: (context, index) {
+                    final ad = visibleAds[index];
+                    final saved = favorites.contains(ad.id);
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.all(12),
+                        leading: const CircleAvatar(
+                          backgroundColor: Color(0xFFE2F2E5),
+                          child: Icon(Icons.store, color: Colors.green),
+                        ),
+                        title: Text(ad.title,
+                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(
+                          '${ad.price} AFN\n${ad.category} • ${ad.province} • ${ad.district}',
+                        ),
+                        isThreeLine: true,
+                        trailing: IconButton(
+                          icon: Icon(
+                            saved ? Icons.favorite : Icons.favorite_border,
+                            color: saved ? Colors.red : null,
+                          ),
                           onPressed: () {
                             setState(() {
-                              if (favorites.contains(index)) {
-                                favorites.remove(index);
+                              if (saved) {
+                                favorites.remove(ad.id);
                               } else {
-                                favorites.add(index);
+                                favorites.add(ad.id);
                               }
                             });
                           },
-                          icon: Icon(
-                            favorites.contains(index) ? Icons.favorite : Icons.favorite_border,
-                            color: Colors.red,
-                          ),
                         ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    width: 105,
-                    height: 95,
-                    color: Colors.green.shade50,
-                    child: Icon(ad['icon'], size: 45, color: Colors.green),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
+                        onTap: () => showAdDetails(ad),
+                      ),
+                    );
+                  },
+                ),
+        ),
       ],
     );
   }
 
-  Widget otherPage() {
-    if (page == 1) {
-      return ListView(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.favorite, color: Colors.red),
-            title: Text(tr('خوښ شوي اعلانونه', 'اعلان‌های مورد علاقه', 'Favorites')),
-          ),
-          ...favorites.map((i) => ListTile(
-            title: Text(ads[i]['title']),
-            subtitle: Text(ads[i]['price']),
-          )),
-        ],
-      );
-    }
-
+  Widget buildOtherPage() {
+    if (page == 1) return buildHome();
     if (page == 2) {
       return Center(
-        child: ElevatedButton.icon(
-          onPressed: addAd,
-          icon: const Icon(Icons.add),
-          label: Text(tr('نوی اعلان ثبت کړه', 'ثبت اعلان جدید', 'Create listing')),
-        ),
-      );
-    }
-
-    if (page == 3) {
-      return Center(
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.chat_bubble_outline, size: 55),
-            Text(tr('تر اوسه پیغامونه نشته', 'هنوز پیامی نیست', 'No messages yet')),
+            const Icon(Icons.add_business, size: 65, color: Colors.green),
+            const SizedBox(height: 12),
+            Text(tr('خپل اعلان ثبت کړئ', 'اعلان خود را ثبت کنید', 'Post your listing')),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: addNewAd,
+              icon: const Icon(Icons.add),
+              label: Text(tr('نوی اعلان', 'اعلان جدید', 'New listing')),
+            ),
           ],
         ),
       );
     }
-
+    if (page == 3) {
+      return Center(
+        child: Text(tr(
+          'پیغامونه به د آنلاین سیستم له نښلولو وروسته فعال شي',
+          'پیام‌ها پس از اتصال سیستم آنلاین فعال می‌شوند',
+          'Messages will work after the online system is connected',
+        )),
+      );
+    }
     return Center(
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const CircleAvatar(radius: 35, child: Icon(Icons.person, size: 40)),
+          const CircleAvatar(radius: 38, child: Icon(Icons.person, size: 42)),
           const SizedBox(height: 12),
-          Text(tr('زما حساب', 'حساب من', 'My account'), style: const TextStyle(fontSize: 20)),
-          const SizedBox(height: 10),
-          Text(tr('د حساب بشپړ سیستم به وروسته فعال شي', 'سیستم کامل حساب بعداً فعال می‌شود', 'Account registration will be added later')),
+          Text(tr('زما حساب', 'حساب من', 'My Account'),
+              style: const TextStyle(fontSize: 22)),
+          const SizedBox(height: 16),
+          const Text('Afghan Bazaar'),
+          const SizedBox(height: 16),
+          const Text(
+            'د حساب جوړولو او SMS تایید لپاره سرور ته اړتیا ده.',
+            textAlign: TextAlign.center,
+          ),
         ],
       ),
     );
@@ -268,62 +464,56 @@ class _BazaarHomeState extends State<BazaarHome> {
 
   @override
   Widget build(BuildContext context) {
+    final isEnglish = language == 'en';
     return Directionality(
-      textDirection: language == 'en' ? TextDirection.ltr : TextDirection.rtl,
+      textDirection: isEnglish ? TextDirection.ltr : TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: Colors.green.shade800,
+          backgroundColor: Colors.green,
           foregroundColor: Colors.white,
-          title: Text(tr('افغان بازار', 'بازار افغان', 'Afghan Bazaar')),
+          title: const Text('افغان بازار'),
           actions: [
             PopupMenuButton<String>(
               icon: const Icon(Icons.language),
-              onSelected: (value) => setState(() => language = value),
+              onSelected: (v) => setState(() => language = v),
               itemBuilder: (context) => const [
                 PopupMenuItem(value: 'ps', child: Text('پښتو')),
                 PopupMenuItem(value: 'dr', child: Text('دری')),
                 PopupMenuItem(value: 'en', child: Text('English')),
               ],
             ),
-            IconButton(
-              icon: const Icon(Icons.notifications_none),
-              onPressed: () => message(tr('خبرتیاوې نشته', 'اعلانی وجود ندارد', 'No notifications')),
-            ),
           ],
         ),
-        body: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: TextField(
-                onChanged: (value) => setState(() => search = value),
-                decoration: InputDecoration(
-                  hintText: tr('دلته لټون وکړئ...', 'اینجا جستجو کنید...', 'Search here...'),
-                  prefixIcon: const Icon(Icons.search),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-            ),
-            Expanded(child: page == 0 ? homePage() : otherPage()),
-          ],
-        ),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: page,
-          type: BottomNavigationBarType.fixed,
-          selectedItemColor: Colors.green.shade800,
-          onTap: (index) {
-            if (index == 2) {
-              addAd();
-            } else {
-              setState(() => page = index);
-            }
+        body: page == 0 ? buildHome() : buildOtherPage(),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: page,
+          onDestinationSelected: (v) {
+            setState(() {
+              page = v;
+              if (v == 1) selectedCategory = 'ټول';
+            });
           },
-          items: [
-            BottomNavigationBarItem(icon: const Icon(Icons.home), label: tr('کور', 'خانه', 'Home')),
-            BottomNavigationBarItem(icon: const Icon(Icons.favorite), label: tr('خوښ شوي', 'علاقه‌مندی‌ها', 'Saved')),
-            BottomNavigationBarItem(icon: const Icon(Icons.add_circle), label: tr('اعلان', 'اعلان', 'Post')),
-            BottomNavigationBarItem(icon: const Icon(Icons.message), label: tr('پیغامونه', 'پیام‌ها', 'Messages')),
-            BottomNavigationBarItem(icon: const Icon(Icons.person), label: tr('حساب', 'حساب', 'Account')),
+          destinations: [
+            NavigationDestination(
+              icon: const Icon(Icons.home),
+              label: tr('کور', 'خانه', 'Home'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.favorite),
+              label: tr('خوښې', 'علاقه‌مندی‌ها', 'Saved'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.add_box),
+              label: tr('اعلان', 'اعلان', 'Post'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.chat),
+              label: tr('پیغامونه', 'پیام‌ها', 'Messages'),
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.person),
+              label: tr('حساب', 'حساب', 'Account'),
+            ),
           ],
         ),
       ),
