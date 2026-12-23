@@ -16,7 +16,25 @@ class AfghanBazaarApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Afghan Bazaar',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF087A3D),
+          brightness: Brightness.light,
+        ),
+        scaffoldBackgroundColor: const Color(0xFFF7F9F7),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          elevation: 1.5,
+          margin: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF087A3D),
+          foregroundColor: Colors.white,
+          centerTitle: false,
+          elevation: 0,
+        ),
         useMaterial3: true,
       ),
       home: const BazaarHome(),
@@ -326,9 +344,91 @@ class _BazaarHomeState extends State<BazaarHome> {
     );
   }
 
+  Widget buildWelcomeBanner() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF087A3D), Color(0xFF20A45A)],
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.green.withValues(alpha: 0.18),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tr('افغان بازار ته ښه راغلاست!', 'به افغان بازار خوش آمدید!', 'Welcome to Afghan Bazaar!'),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  tr('پېرل او پلورل اوس اسانه دي', 'خرید و فروش حالا آسان است', 'Buying and selling made easy'),
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                  child: Text(
+                    tr('خپل اعلان وړیا خپور کړئ', 'آگهی خود را رایگان نشر کنید', 'Post an ad for free'),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Icon(Icons.storefront_rounded, color: Colors.white, size: 66),
+        ],
+      ),
+    );
+  }
+
+  Widget buildSectionTitle(String title, String subtitle) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 2),
+                Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+              ],
+            ),
+          ),
+          Icon(Icons.arrow_forward_ios_rounded, size: 15, color: Colors.grey.shade500),
+        ],
+      ),
+    );
+  }
+
   Widget buildHome() {
     return Column(
       children: [
+        buildWelcomeBanner(),
         Padding(
           padding: const EdgeInsets.all(12),
           child: TextField(
@@ -341,6 +441,10 @@ class _BazaarHomeState extends State<BazaarHome> {
               ),
             ),
           ),
+        ),
+        buildSectionTitle(
+          tr('مشهورې کټګورۍ', 'دسته‌بندی‌های پرطرفدار', 'Popular categories'),
+          tr('خپله خوښه برخه وټاکئ', 'دسته‌بندی مورد نظر را انتخاب کنید', 'Choose a category'),
         ),
         SizedBox(
           height: 48,
@@ -365,6 +469,10 @@ class _BazaarHomeState extends State<BazaarHome> {
             padding: const EdgeInsets.all(8),
             child: Text(locationError, style: const TextStyle(color: Colors.red)),
           ),
+        buildSectionTitle(
+          tr('وروستي اعلانونه', 'آگهی‌های تازه', 'Latest listings'),
+          tr('نوي توکي چې خلک یې پلوري', 'اجناس تازه برای فروش', 'Recently posted items'),
+        ),
         Expanded(
           child: visibleAds.isEmpty
               ? Center(child: Text(tr('اعلان نشته', 'اعلانی نیست', 'No listings')))
