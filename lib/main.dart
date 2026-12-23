@@ -151,6 +151,7 @@ class _BazaarHomeState extends State<BazaarHome> {
   @override
   void initState() {
     super.initState();
+    currentUser = FirebaseAuth.instance.currentUser;
     restoreLocalData();
     loadLocations();
   }
