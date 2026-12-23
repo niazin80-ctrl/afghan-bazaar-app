@@ -329,76 +329,151 @@ class _BazaarHomeState extends State<BazaarHome> {
             ],
           );
 
+          Future<void> choosePhotos() async {
+            final source = await showModalBottomSheet<ImageSource>(
+              context: context,
+              builder: (sheetContext) => SafeArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.photo_library_outlined, color: Color(0xFF087A3D)),
+                      title: Text(tr('له ګالرۍ عکسونه وټاکئ', 'انتخاب از گالری', 'Choose from gallery')),
+                      onTap: () => Navigator.pop(sheetContext, ImageSource.gallery),
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.camera_alt_outlined, color: Color(0xFF087A3D)),
+                      title: Text(tr('کمره خلاصه کړئ', 'گرفتن عکس با کمره', 'Take a photo')),
+                      onTap: () => Navigator.pop(sheetContext, ImageSource.camera),
+                    ),
+                  ],
+                ),
+              ),
+            );
+            if (source == null) return;
+            if (source == ImageSource.gallery) {
+              final files = await picker.pickMultiImage(imageQuality: 82);
+              if (files.isEmpty) return;
+              refreshDialog(() {
+                for (final file in files) {
+                  if (selectedPhotos.length >= 20) break;
+                  if (!selectedPhotos.any((x) => x.path == file.path)) {
+                    selectedPhotos.add(file);
+                  }
+                }
+              });
+            } else {
+              if (selectedPhotos.length >= 20) return;
+              final file = await picker.pickImage(source: ImageSource.camera, imageQuality: 82);
+              if (file != null && !selectedPhotos.any((x) => x.path == file.path)) {
+                refreshDialog(() => selectedPhotos.add(file));
+              }
+            }
+          }
+
           Widget photoPanel() => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                tr('انځورونه', 'تصاویر', 'Photos'),
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tr('د اعلان انځورونه', 'تصاویر آگهی', 'Listing photos'),
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE7F4EA),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text('${selectedPhotos.length}/20',
+                      style: const TextStyle(color: Color(0xFF087A3D), fontWeight: FontWeight.bold)),
+                  ),
+                ],
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 5),
               Text(
-                tr('تر ۲۰ انځورونو پورې', 'تا ۲۰ تصویر', 'Up to 20 photos'),
+                tr('اصلي عکس لومړی وټاکئ؛ تر ۲۰ عکسونو پورې', 'عکس اصلی را اول انتخاب کنید؛ تا ۲۰ عکس', 'Select the main photo first; up to 20 photos'),
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 11),
               ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: selectedPhotos.length >= 20 ? null : () async {
-                  final files = await picker.pickMultiImage(imageQuality: 82);
-                  if (files.isEmpty) return;
-                  refreshDialog(() {
-                    for (final file in files) {
-                      if (selectedPhotos.length >= 20) break;
-                      if (!selectedPhotos.any((x) => x.path == file.path)) {
-                        selectedPhotos.add(file);
-                      }
-                    }
-                  });
-                },
-                icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: Text(tr('عکسونه زیات کړئ', 'افزودن عکس', 'Add photos')),
-              ),
-              if (selectedPhotos.isEmpty)
-                Container(
-                  height: 116,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F7F2),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.green.shade100),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.photo_library_outlined, size: 34, color: Colors.green.shade700),
-                      const SizedBox(height: 5),
-                      Text(tr('انځورونه دلته', 'عکس‌ها اینجا', 'Your photos here'),
-                        textAlign: TextAlign.center, style: const TextStyle(fontSize: 11)),
-                    ],
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: selectedPhotos.map((photo) => Stack(
+              const SizedBox(height: 12),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: selectedPhotos.length < 20 ? selectedPhotos.length + 1 : 20,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: 7,
+                  mainAxisSpacing: 7,
+                  childAspectRatio: 1,
+                ),
+                itemBuilder: (context, index) {
+                  if (index == selectedPhotos.length) {
+                    return InkWell(
+                      onTap: choosePhotos,
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF2F7F3),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF9BC9A7), width: 1.2),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.add_a_photo_outlined, color: Color(0xFF087A3D), size: 27),
+                            const SizedBox(height: 4),
+                            Text(tr('عکس زیات', 'افزودن عکس', 'Add photo'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 10, color: Color(0xFF087A3D))),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+                  final photo = selectedPhotos[index];
+                  return Stack(
+                    fit: StackFit.expand,
                     children: [
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.file(File(photo.path), width: 66, height: 66, fit: BoxFit.cover),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.file(File(photo.path), fit: BoxFit.cover),
                       ),
-                      Positioned(
-                        top: 0, right: 0,
-                        child: InkWell(
-                          onTap: () => refreshDialog(() => selectedPhotos.remove(photo)),
+                      if (index == 0)
+                        Positioned(
+                          left: 3,
+                          bottom: 3,
                           child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                            decoration: BoxDecoration(color: const Color(0xFF087A3D), borderRadius: BorderRadius.circular(5)),
+                            child: Text(tr('اصلي', 'اصلی', 'Main'),
+                              style: const TextStyle(color: Colors.white, fontSize: 9)),
+                          ),
+                        ),
+                      Positioned(
+                        top: 3,
+                        right: 3,
+                        child: InkWell(
+                          onTap: () => refreshDialog(() => selectedPhotos.removeAt(index)),
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
                             decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                            child: const Icon(Icons.close, size: 18, color: Colors.white),
+                            child: const Icon(Icons.close, size: 17, color: Colors.white),
                           ),
                         ),
                       ),
                     ],
-                  )).toList(),
+                  );
+                },
+              ),
+              if (selectedPhotos.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(tr('د اعلان د ښه ښکاره کېدو لپاره روښانه عکسونه پورته کړئ', 'برای نمایش بهتر آگهی عکس‌های واضح اضافه کنید', 'Add clear photos to make your listing stand out'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade600)),
                 ),
             ],
           );
@@ -430,9 +505,7 @@ class _BazaarHomeState extends State<BazaarHome> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 textDirection: isEnglish ? TextDirection.ltr : TextDirection.rtl,
-                children: isEnglish
-                    ? [photosPanel, formPanel]
-                    : [formPanel, photosPanel],
+                children: [formPanel, photosPanel],
               ),
             ),
             actions: [
