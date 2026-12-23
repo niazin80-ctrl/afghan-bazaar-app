@@ -12,6 +12,13 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github
+            android
+            lib
+            pubspec.yaml
+          sparse-checkout-cone-mode: true
 
       - name: Setup Java
         uses: actions/setup-java@v5
