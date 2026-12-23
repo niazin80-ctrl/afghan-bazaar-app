@@ -2,9 +2,13 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
   runApp(const AfghanBazaarApp());
 }
 
@@ -89,6 +93,9 @@ class _BazaarHomeState extends State<BazaarHome> {
   String selectedCategory = 'ټول';
   bool loadingLocations = true;
   String locationError = '';
+  User? currentUser;
+  String? verificationId;
+  bool sendingCode = false;
 
   List<Map<String, dynamic>> provinces = [];
   List<AdItem> ads = [
@@ -580,6 +587,120 @@ class _BazaarHomeState extends State<BazaarHome> {
     );
   }
 
+  Future<void> showPhoneSignIn() async {
+    final phoneController = TextEditingController();
+    final codeController = TextEditingController();
+    bool codeSent = false;
+    bool busy = false;
+    String message = '';
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(tr('د موبایل له لارې ننوتل', 'ورود با شماره موبایل', 'Sign in with phone')),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!codeSent)
+                  TextField(
+                    controller: phoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      labelText: tr('شمېره د هېواد له کوډ سره', 'شماره با کود کشور', 'Phone with country code'),
+                      hintText: '+937XXXXXXXX',
+                    ),
+                  )
+                else
+                  TextField(
+                    controller: codeController,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    decoration: InputDecoration(
+                      labelText: tr('شپږ عددي SMS کوډ', 'کد شش رقمی پیامک', '6-digit SMS code'),
+                    ),
+                  ),
+                if (message.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(message, style: const TextStyle(color: Colors.red)),
+                  ),
+                if (busy) const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: CircularProgressIndicator(),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dialogContext),
+              child: Text(tr('بندول', 'بستن', 'Close')),
+            ),
+            FilledButton(
+              onPressed: busy ? null : () async {
+                if (!codeSent) {
+                  final phone = phoneController.text.trim();
+                  if (!phone.startsWith('+') || phone.length < 9) {
+                    refresh(() => message = tr('شمېره د هېواد له کوډ سره ولیکئ، لکه +93', 'شماره را با کود کشور بنویسید', 'Enter a valid number with country code'));
+                    return;
+                  }
+                  refresh(() { busy = true; message = ''; });
+                  try {
+                    await FirebaseAuth.instance.verifyPhoneNumber(
+                      phoneNumber: phone,
+                      timeout: const Duration(seconds: 60),
+                      verificationCompleted: (credential) async {
+                        final result = await FirebaseAuth.instance.signInWithCredential(credential);
+                        if (!mounted) return;
+                        setState(() => currentUser = result.user);
+                        if (dialogContext.mounted) Navigator.pop(dialogContext);
+                      },
+                      verificationFailed: (error) {
+                        if (dialogContext.mounted) refresh(() { busy = false; message = error.message ?? error.code; });
+                      },
+                      codeSent: (id, token) {
+                        verificationId = id;
+                        if (dialogContext.mounted) refresh(() { busy = false; codeSent = true; message = tr('کوډ ولېږل شو', 'کد ارسال شد', 'Code sent'); });
+                      },
+                      codeAutoRetrievalTimeout: (id) { verificationId = id; },
+                    );
+                  } catch (error) {
+                    refresh(() { busy = false; message = error.toString(); });
+                  }
+                } else {
+                  final id = verificationId;
+                  if (id == null || codeController.text.trim().length != 6) {
+                    refresh(() => message = tr('سم شپږ عددي کوډ ولیکئ', 'کد شش رقمی درست را وارد کنید', 'Enter the 6-digit code'));
+                    return;
+                  }
+                  refresh(() { busy = true; message = ''; });
+                  try {
+                    final credential = PhoneAuthProvider.credential(
+                      verificationId: id,
+                      smsCode: codeController.text.trim(),
+                    );
+                    final result = await FirebaseAuth.instance.signInWithCredential(credential);
+                    if (!mounted) return;
+                    setState(() => currentUser = result.user);
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  } on FirebaseAuthException catch (error) {
+                    refresh(() { busy = false; message = error.message ?? error.code; });
+                  }
+                }
+              },
+              child: Text(codeSent ? tr('تایید', 'تأیید', 'Verify') : tr('کوډ ترلاسه کول', 'دریافت کد', 'Send code')),
+            ),
+          ],
+        ),
+      ),
+    );
+    phoneController.dispose();
+    codeController.dispose();
+  }
+
   Widget buildOtherPage() {
     if (page == 1) return buildHome();
     if (page == 2) {
@@ -620,9 +741,19 @@ class _BazaarHomeState extends State<BazaarHome> {
           const SizedBox(height: 16),
           const Text('Afghan Bazaar'),
           const SizedBox(height: 16),
-          const Text(
-            'د حساب جوړولو او SMS تایید لپاره سرور ته اړتیا ده.',
-            textAlign: TextAlign.center,
+          Text(currentUser == null
+            ? tr('حساب ته د ننوتلو لپاره خپل موبایل تایید کړئ', 'برای ورود شماره موبایل خود را تأیید کنید', 'Verify your phone to sign in')
+            : (currentUser!.phoneNumber ?? 'Afghan Bazaar')),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: currentUser == null ? showPhoneSignIn : () async {
+              await FirebaseAuth.instance.signOut();
+              if (mounted) setState(() => currentUser = null);
+            },
+            icon: Icon(currentUser == null ? Icons.phone_android : Icons.logout),
+            label: Text(currentUser == null
+              ? tr('د موبایل تایید', 'تأیید موبایل', 'Verify phone')
+              : tr('وتل', 'خروج', 'Sign out')),
           ),
         ],
       ),
