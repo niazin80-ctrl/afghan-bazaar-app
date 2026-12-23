@@ -36,19 +36,18 @@ jobs:
 
       - name: Configure Firebase for Android
         run: |
-          cp android/app/google-services.json android/app/google-services.json
           python3 - <<'PY'
           from pathlib import Path
           settings = Path("android/settings.gradle.kts")
           s = settings.read_text()
           marker = 'plugins {'
           if 'com.google.gms.google-services' not in s:
-              s = s.replace(marker, marker + '\\n    id("com.google.gms.google-services") version "4.4.4" apply false', 1)
+              s = s.replace(marker, marker + '\n    id("com.google.gms.google-services") version "4.4.4" apply false', 1)
           settings.write_text(s)
           app = Path("android/app/build.gradle.kts")
           a = app.read_text()
           if 'com.google.gms.google-services' not in a:
-              a = a.replace('plugins {', 'plugins {\\n    id("com.google.gms.google-services")', 1)
+              a = a.replace('plugins {', 'plugins {\n    id("com.google.gms.google-services")', 1)
           app.write_text(a)
           PY
 
