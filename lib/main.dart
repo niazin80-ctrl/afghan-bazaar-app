@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   runApp(const AfghanBazaarApp());
@@ -58,6 +59,20 @@ class AdItem {
     required this.province,
     required this.district,
   });
+
+  Map<String, dynamic> toJson() => {
+    'id': id, 'title': title, 'price': price, 'category': category,
+    'province': province, 'district': district,
+  };
+
+  factory AdItem.fromJson(Map<String, dynamic> json) => AdItem(
+    id: json['id'] as int,
+    title: json['title'] as String,
+    price: json['price'] as String,
+    category: json['category'] as String,
+    province: json['province'] as String,
+    district: json['district'] as String,
+  );
 }
 
 class BazaarHome extends StatefulWidget {
@@ -129,7 +144,49 @@ class _BazaarHomeState extends State<BazaarHome> {
   @override
   void initState() {
     super.initState();
+    restoreLocalData();
     loadLocations();
+  }
+
+  Future<void> restoreLocalData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedAds = prefs.getString('bazaar_ads_v1');
+    final savedFavorites = prefs.getStringList('bazaar_favorites_v1') ?? [];
+    if (!mounted) return;
+    setState(() {
+      if (savedAds != null) {
+        try {
+          final decoded = jsonDecode(savedAds) as List;
+          ads = decoded.map((item) => AdItem.fromJson(
+            Map<String, dynamic>.from(item as Map),
+          )).toList();
+        } catch (_) {
+          // Keep the built-in sample listings if stored data is invalid.
+        }
+      }
+      favorites
+        ..clear()
+        ..addAll(savedFavorites.map((value) => int.tryParse(value))
+          .whereType<int>());
+      language = prefs.getString('bazaar_language_v1') ?? language;
+    });
+  }
+
+  Future<void> saveAds() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('bazaar_ads_v1',
+      jsonEncode(ads.map((ad) => ad.toJson()).toList()));
+  }
+
+  Future<void> saveFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('bazaar_favorites_v1',
+      favorites.map((id) => id.toString()).toList());
+  }
+
+  Future<void> saveLanguage(String value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('bazaar_language_v1', value);
   }
 
   Future<void> loadLocations() async {
@@ -297,6 +354,7 @@ class _BazaarHomeState extends State<BazaarHome> {
                       );
                       page = 0;
                     });
+                    saveAds();
                     Navigator.pop(dialogContext);
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -509,6 +567,7 @@ class _BazaarHomeState extends State<BazaarHome> {
                                 favorites.add(ad.id);
                               }
                             });
+                            saveFavorites();
                           },
                         ),
                         onTap: () => showAdDetails(ad),
@@ -583,7 +642,10 @@ class _BazaarHomeState extends State<BazaarHome> {
           actions: [
             PopupMenuButton<String>(
               icon: const Icon(Icons.language),
-              onSelected: (v) => setState(() => language = v),
+              onSelected: (v) {
+                setState(() => language = v);
+                saveLanguage(v);
+              },
               itemBuilder: (context) => const [
                 PopupMenuItem(value: 'ps', child: Text('پښتو')),
                 PopupMenuItem(value: 'dr', child: Text('دری')),
