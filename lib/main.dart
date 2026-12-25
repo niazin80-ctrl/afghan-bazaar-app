@@ -99,7 +99,9 @@ class _BazaarHomeState extends State<BazaarHome> {
   String locationError = '';
   User? currentUser;
   String? verificationId;
-  bool sendingCode = false;
+  String guestName = '';
+  String? guestProvince;
+  String? guestDistrict;
 
   List<Map<String, dynamic>> provinces = [];
   List<AdItem> ads = [
@@ -181,6 +183,9 @@ class _BazaarHomeState extends State<BazaarHome> {
         ..addAll(savedFavorites.map((value) => int.tryParse(value))
           .whereType<int>());
       language = prefs.getString('bazaar_language_v1') ?? language;
+      guestName = prefs.getString('bazaar_guest_name_v1') ?? '';
+      guestProvince = prefs.getString('bazaar_guest_province_v1');
+      guestDistrict = prefs.getString('bazaar_guest_district_v1');
     });
   }
 
@@ -764,118 +769,92 @@ class _BazaarHomeState extends State<BazaarHome> {
     );
   }
 
-  Future<void> showPhoneSignIn() async {
-    final phoneController = TextEditingController();
-    final codeController = TextEditingController();
-    bool codeSent = false;
-    bool busy = false;
-    String message = '';
+  Future<void> showFreeProfile() async {
+    final nameController = TextEditingController(text: guestName);
+    String? province = guestProvince;
+    String? district = guestDistrict;
     await showDialog<void>(
       context: context,
-      barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, refresh) => AlertDialog(
-          title: Text(tr('د موبایل له لارې ننوتل', 'ورود با شماره موبایل', 'Sign in with phone')),
-          content: SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!codeSent)
-                  TextField(
-                    controller: phoneController,
-                    keyboardType: TextInputType.phone,
-                    decoration: InputDecoration(
-                      labelText: tr('شمېره د هېواد له کوډ سره', 'شماره با کود کشور', 'Phone with country code'),
-                      hintText: '+937XXXXXXXX',
+        builder: (context, refresh) {
+          final selectedProvince = provinces.cast<Map<String, dynamic>?>()
+              .firstWhere((p) => p?['name']?['local'] == province,
+                  orElse: () => null);
+          final districtList = (selectedProvince?['district'] as List?) ?? [];
+          return AlertDialog(
+            title: Text(tr('وړیا حساب جوړ کړئ', 'ساخت حساب رایگان', 'Create a free profile')),
+            content: SizedBox(
+              width: 360,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(tr('دا وړیا حساب دی؛ SMS او بانکي کارت ته اړتیا نشته. معلومات یوازې په همدې موبایل کې ساتل کېږي.',
+                      'این حساب رایگان است؛ به پیامک و کارت بانکی نیاز نیست. معلومات فعلاً فقط در همین موبایل ذخیره می‌شود.',
+                      'This free profile needs no SMS or bank card. For now, it is stored only on this phone.')),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: nameController,
+                      decoration: InputDecoration(labelText: tr('ستاسو نوم', 'نام شما', 'Your name'),
+                        border: const OutlineInputBorder(), prefixIcon: const Icon(Icons.person_outline)),
                     ),
-                  )
-                else
-                  TextField(
-                    controller: codeController,
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    decoration: InputDecoration(
-                      labelText: tr('شپږ عددي SMS کوډ', 'کد شش رقمی پیامک', '6-digit SMS code'),
+                    const SizedBox(height: 12),
+                    if (loadingLocations) const LinearProgressIndicator() else
+                      DropdownButtonFormField<String>(
+                        value: province, isExpanded: true,
+                        decoration: InputDecoration(labelText: tr('ولایت', 'ولایت', 'Province'),
+                          border: const OutlineInputBorder()),
+                        items: provinces.map((p) => DropdownMenuItem<String>(
+                          value: p['name']['local'].toString(),
+                          child: Text(p['name']['local'].toString()),
+                        )).toList(),
+                        onChanged: (v) => refresh(() { province = v; district = null; }),
+                      ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: district, isExpanded: true,
+                      decoration: InputDecoration(labelText: tr('ولسوالي', 'ولسوالی', 'District'),
+                        border: const OutlineInputBorder()),
+                      items: districtList.map<DropdownMenuItem<String>>((d) =>
+                        DropdownMenuItem(value: d['name']['local'].toString(),
+                          child: Text(d['name']['local'].toString()))).toList(),
+                      onChanged: province == null ? null : (v) => refresh(() => district = v),
                     ),
-                  ),
-                if (message.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(message, style: const TextStyle(color: Colors.red)),
-                  ),
-                if (busy) const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: CircularProgressIndicator(),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.pop(dialogContext),
-              child: Text(tr('بندول', 'بستن', 'Close')),
-            ),
-            FilledButton(
-              onPressed: busy ? null : () async {
-                if (!codeSent) {
-                  final phone = phoneController.text.trim();
-                  if (!phone.startsWith('+') || phone.length < 9) {
-                    refresh(() => message = tr('شمېره د هېواد له کوډ سره ولیکئ، لکه +93', 'شماره را با کود کشور بنویسید', 'Enter a valid number with country code'));
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext),
+                child: Text(tr('بندول', 'بستن', 'Cancel'))),
+              FilledButton(
+                onPressed: () async {
+                  if (nameController.text.trim().isEmpty || province == null || district == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(tr('نوم، ولایت او ولسوالۍ وټاکئ', 'نام، ولایت و ولسوالی را انتخاب کنید',
+                        'Enter your name and choose province and district'))));
                     return;
                   }
-                  refresh(() { busy = true; message = ''; });
-                  try {
-                    await FirebaseAuth.instance.verifyPhoneNumber(
-                      phoneNumber: phone,
-                      timeout: const Duration(seconds: 60),
-                      verificationCompleted: (credential) async {
-                        final result = await FirebaseAuth.instance.signInWithCredential(credential);
-                        if (!mounted) return;
-                        setState(() => currentUser = result.user);
-                        if (dialogContext.mounted) Navigator.pop(dialogContext);
-                      },
-                      verificationFailed: (error) {
-                        if (dialogContext.mounted) refresh(() { busy = false; message = error.message ?? error.code; });
-                      },
-                      codeSent: (id, token) {
-                        verificationId = id;
-                        if (dialogContext.mounted) refresh(() { busy = false; codeSent = true; message = tr('کوډ ولېږل شو', 'کد ارسال شد', 'Code sent'); });
-                      },
-                      codeAutoRetrievalTimeout: (id) { verificationId = id; },
-                    );
-                  } catch (error) {
-                    refresh(() { busy = false; message = error.toString(); });
-                  }
-                } else {
-                  final id = verificationId;
-                  if (id == null || codeController.text.trim().length != 6) {
-                    refresh(() => message = tr('سم شپږ عددي کوډ ولیکئ', 'کد شش رقمی درست را وارد کنید', 'Enter the 6-digit code'));
-                    return;
-                  }
-                  refresh(() { busy = true; message = ''; });
-                  try {
-                    final credential = PhoneAuthProvider.credential(
-                      verificationId: id,
-                      smsCode: codeController.text.trim(),
-                    );
-                    final result = await FirebaseAuth.instance.signInWithCredential(credential);
-                    if (!mounted) return;
-                    setState(() => currentUser = result.user);
-                    if (dialogContext.mounted) Navigator.pop(dialogContext);
-                  } on FirebaseAuthException catch (error) {
-                    refresh(() { busy = false; message = error.message ?? error.code; });
-                  }
-                }
-              },
-              child: Text(codeSent ? tr('تایید', 'تأیید', 'Verify') : tr('کوډ ترلاسه کول', 'دریافت کد', 'Send code')),
-            ),
-          ],
-        ),
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.setString('bazaar_guest_name_v1', nameController.text.trim());
+                  await prefs.setString('bazaar_guest_province_v1', province!);
+                  await prefs.setString('bazaar_guest_district_v1', district!);
+                  if (!mounted) return;
+                  setState(() {
+                    guestName = nameController.text.trim();
+                    guestProvince = province;
+                    guestDistrict = district;
+                  });
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                },
+                child: Text(tr('خوندي کول', 'ذخیره', 'Save')),
+              ),
+            ],
+          );
+        },
       ),
     );
-    phoneController.dispose();
-    codeController.dispose();
+    nameController.dispose();
   }
 
   Widget buildOtherPage() {
@@ -908,31 +887,41 @@ class _BazaarHomeState extends State<BazaarHome> {
       );
     }
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircleAvatar(radius: 38, child: Icon(Icons.person, size: 42)),
-          const SizedBox(height: 12),
-          Text(tr('زما حساب', 'حساب من', 'My Account'),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircleAvatar(radius: 38, child: Icon(Icons.person, size: 42)),
+            const SizedBox(height: 12),
+            Text(tr('زما حساب', 'حساب من', 'My Account'),
               style: const TextStyle(fontSize: 22)),
-          const SizedBox(height: 16),
-          const Text('Afghan Bazaar'),
-          const SizedBox(height: 16),
-          Text(currentUser == null
-            ? tr('حساب ته د ننوتلو لپاره خپل موبایل تایید کړئ', 'برای ورود شماره موبایل خود را تأیید کنید', 'Verify your phone to sign in')
-            : (currentUser!.phoneNumber ?? 'Afghan Bazaar')),
-          const SizedBox(height: 14),
-          FilledButton.icon(
-            onPressed: currentUser == null ? showPhoneSignIn : () async {
-              await FirebaseAuth.instance.signOut();
-              if (mounted) setState(() => currentUser = null);
-            },
-            icon: Icon(currentUser == null ? Icons.phone_android : Icons.logout),
-            label: Text(currentUser == null
-              ? tr('د موبایل تایید', 'تأیید موبایل', 'Verify phone')
-              : tr('وتل', 'خروج', 'Sign out')),
-          ),
-        ],
+            const SizedBox(height: 16),
+            const Text('Afghan Bazaar'),
+            const SizedBox(height: 12),
+            Text(guestName.isEmpty
+              ? tr('تر اوسه حساب نه دی جوړ شوی', 'هنوز حساب ساخته نشده است', 'No profile created yet')
+              : guestName,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            if (guestProvince != null && guestDistrict != null)
+              Padding(padding: const EdgeInsets.only(top: 6),
+                child: Text('$guestProvince • $guestDistrict')),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: showFreeProfile,
+              icon: const Icon(Icons.person_add_alt_1),
+              label: Text(guestName.isEmpty
+                ? tr('وړیا حساب جوړ کړئ', 'ساخت حساب رایگان', 'Create free profile')
+                : tr('حساب بدل کړئ', 'ویرایش حساب', 'Edit profile')),
+            ),
+            const SizedBox(height: 8),
+            Text(tr('ثبت‌نام وړیا دی؛ SMS او بانکي کارت نه غواړي. اوسنی حساب په همدې موبایل کې ساتل کېږي.',
+              'ثبت‌نام رایگان است؛ پیامک و کارت بانکی نمی‌خواهد. حساب فعلاً در همین موبایل ذخیره می‌شود.',
+              'Registration is free; no SMS or bank card is required. This profile is currently stored on this phone.'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey.shade600, fontSize: 12)),
+          ],
+        ),
       ),
     );
   }
